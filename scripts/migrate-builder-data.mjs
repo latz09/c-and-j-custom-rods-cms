@@ -597,6 +597,31 @@ async function inStockStatus(dryRun) {
   }
 }
 
+// ---------- rename-series (Chris's Dec 7 change log) ----------
+// Display names only. The slug stays as is: it must match the Shopify product tag and the
+// Custom Rod Build variant SKU, so Carbon Crush keeps the slug 'panfish-carbon'.
+
+const SERIES_RENAMES = {
+  'panfish-carbon': 'Carbon Crush',
+}
+
+async function renameSeries(dryRun) {
+  const client = await getClient()
+  const docs = await client.fetch(
+    `*[_type == "rodSeries" && !(_id in path("drafts.**"))]{_id, slug, name}`,
+  )
+  for (const d of docs) {
+    const value = SERIES_RENAMES[d.slug]
+    if (!value) continue
+    if (d.name === value) {
+      console.log(d.slug, value, '(unchanged)')
+      continue
+    }
+    if (!dryRun) await client.patch(d._id).set({name: value}).commit()
+    console.log(d.slug, ':', d.name, '->', value, dryRun ? '(dry run)' : '(written)')
+  }
+}
+
 // ---------- main ----------
 
 const args = parseArgs(process.argv.slice(2))
@@ -609,7 +634,8 @@ else if (cmd === 'pricing') await pricing(exportDir, args.dryRun)
 else if (cmd === 'create-series') await createSeries(exportDir, args.dryRun)
 else if (cmd === 'blurbs') await blurbs(args.dryRun)
 else if (cmd === 'in-stock-status') await inStockStatus(args.dryRun)
+else if (cmd === 'rename-series') await renameSeries(args.dryRun)
 else {
-  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status> [--export-dir <dir>] [--dry-run]')
+  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status|rename-series> [--export-dir <dir>] [--dry-run]')
   process.exit(1)
 }
