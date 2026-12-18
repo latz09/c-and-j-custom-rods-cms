@@ -453,7 +453,7 @@ async function pricing(exportDir, dryRun) {
     openWaterGripPrices: gripPrices(ow),
     accentPrice: 10,
     stickerPrice: 10,
-    // stickerMaxCharacters left unset: open question for Chris (#8)
+    // stickerMaxCharacters is set by the builder-defaults command
   }
   console.log(JSON.stringify({customBuilderPage: {pricingRules: rules}}, null, 2))
   if (dryRun) return
@@ -622,6 +622,33 @@ async function renameSeries(dryRun) {
   }
 }
 
+// ---------- builder-defaults (8C-B1: defaults so the builder looks finished) ----------
+// Lead time, returns note and sticker max. All are defaults Chris confirms, edit in Studio after.
+
+const BUILDER_DEFAULTS = {
+  'builderCopy.leadTimeNote': 'Most custom builds ship in 2 to 3 weeks.',
+  'builderCopy.returnsNote':
+    'Custom builds are made to order and are final sale. Contact us with any issues.',
+  'pricingRules.stickerMaxCharacters': 20,
+}
+
+async function builderDefaults(dryRun) {
+  const client = await getClient()
+  const doc = await client.fetch(
+    `*[_type == "customBuilderPage" && _id == "customBuilderPage"][0]{builderCopy{leadTimeNote, returnsNote}, pricingRules{stickerMaxCharacters}}`,
+  )
+  if (!doc) throw new Error('customBuilderPage document not found')
+  console.log('Before:', JSON.stringify(doc))
+  console.log('Set:', JSON.stringify(BUILDER_DEFAULTS, null, 2))
+  if (dryRun) return console.log('(dry run)')
+  await client
+    .patch('customBuilderPage')
+    .setIfMissing({builderCopy: {}, pricingRules: {}})
+    .set(BUILDER_DEFAULTS)
+    .commit()
+  console.log('Written.')
+}
+
 // ---------- main ----------
 
 const args = parseArgs(process.argv.slice(2))
@@ -635,7 +662,8 @@ else if (cmd === 'create-series') await createSeries(exportDir, args.dryRun)
 else if (cmd === 'blurbs') await blurbs(args.dryRun)
 else if (cmd === 'in-stock-status') await inStockStatus(args.dryRun)
 else if (cmd === 'rename-series') await renameSeries(args.dryRun)
+else if (cmd === 'builder-defaults') await builderDefaults(args.dryRun)
 else {
-  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status|rename-series> [--export-dir <dir>] [--dry-run]')
+  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status|rename-series|builder-defaults> [--export-dir <dir>] [--dry-run]')
   process.exit(1)
 }
