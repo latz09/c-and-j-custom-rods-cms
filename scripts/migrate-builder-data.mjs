@@ -8,6 +8,9 @@
 //       Part 2. Patches builder fields onto existing rodSeries docs (needs SANITY_WRITE_TOKEN).
 //   node scripts/migrate-builder-data.mjs pricing [--export-dir <dir>] [--dry-run]
 //       Part 3. Writes Pricing Rules onto the customBuilderPage singleton (needs SANITY_WRITE_TOKEN).
+//   node scripts/migrate-builder-data.mjs in-stock-live [--confirm]
+//       L1A. Sets inStockStatus 'comingSoon' to 'live' on every rodSeries doc, drafts included.
+//       Dry run unless --confirm is passed. builderStatus is never touched.
 //
 // The old export holds customer orders and contact submissions. This script only ever reads
 // the document types listed in WANTED_TYPES and never logs anything else.
@@ -126,6 +129,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--dry-run') args.dryRun = true
+    else if (a === '--confirm') args.confirm = true
     else if (a === '--export-dir') args.exportDir = argv[++i]
     else args._.push(a)
   }
@@ -578,7 +582,6 @@ const IN_STOCK_STATUS = {
   'bass-casting': 'hidden',
   'musky-casting': 'hidden',
   'musky-spinning': 'hidden',
-  'ice-reaper': 'comingSoon',
 }
 
 async function inStockStatus(dryRun) {
@@ -595,6 +598,30 @@ async function inStockStatus(dryRun) {
     if (!dryRun) await client.patch(d._id).set({inStockStatus: value}).commit()
     console.log(d.slug, value, dryRun ? '(dry run)' : '(written)')
   }
+}
+
+// ---------- in-stock-live (L1A: in-stock Coming soon removed, Chris Dec 19) ----------
+// The schema now offers only live and hidden. Any doc still holding comingSoon (Ice Reaper,
+// Walleye Spinning) becomes live, and its series page shows the empty state until rods are
+// listed. Drafts are patched too, or publishing an old draft would bring comingSoon back.
+// Dry run by default: writes only with --confirm.
+
+async function inStockLive(confirm) {
+  const client = await getClient()
+  const docs = await client.fetch(
+    `*[_type == "rodSeries" && inStockStatus == "comingSoon"]{_id, slug, name, inStockStatus, builderStatus}`,
+  )
+  if (!docs.length) return console.log('No rodSeries doc has inStockStatus "comingSoon". Nothing to do.')
+  for (const d of docs) {
+    const slug = d.slug?.current || d.slug
+    const draft = d._id.startsWith('drafts.') ? ' [draft]' : ''
+    if (confirm) await client.patch(d._id).set({inStockStatus: 'live'}).commit()
+    console.log(
+      `${slug}${draft} (${d.name}): inStockStatus comingSoon -> live, builderStatus stays ${d.builderStatus}`,
+      confirm ? '(written)' : '(dry run)',
+    )
+  }
+  if (!confirm) console.log('\nDry run. Re-run with --confirm to write.')
 }
 
 // ---------- rename-series (Chris's Dec 7 change log) ----------
@@ -626,7 +653,7 @@ async function renameSeries(dryRun) {
 // Lead time, returns note and sticker max. All are defaults Chris confirms, edit in Studio after.
 
 const BUILDER_DEFAULTS = {
-  'builderCopy.leadTimeNote': 'Most custom builds ship in 2 to 3 weeks.',
+  'builderCopy.leadTimeNote': 'Most custom builds ship in 4 to 5 weeks.', // Chris confirmed Dec 19
   'builderCopy.returnsNote':
     'Custom builds are made to order and are final sale. Contact us with any issues.',
   'pricingRules.stickerMaxCharacters': 20,
@@ -663,7 +690,8 @@ else if (cmd === 'blurbs') await blurbs(args.dryRun)
 else if (cmd === 'in-stock-status') await inStockStatus(args.dryRun)
 else if (cmd === 'rename-series') await renameSeries(args.dryRun)
 else if (cmd === 'builder-defaults') await builderDefaults(args.dryRun)
+else if (cmd === 'in-stock-live') await inStockLive(args.confirm)
 else {
-  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status|rename-series|builder-defaults> [--export-dir <dir>] [--dry-run]')
+  console.error('Usage: node scripts/migrate-builder-data.mjs <generate|patch-series|pricing|create-series|blurbs|in-stock-status|rename-series|builder-defaults|in-stock-live> [--export-dir <dir>] [--dry-run] [--confirm]')
   process.exit(1)
 }
